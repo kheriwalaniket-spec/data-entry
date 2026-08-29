@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Task Manager with Firestore</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom scrollbar for a polished look */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen font-sans text-gray-800 antialiased selection:bg-blue-200 selection:text-blue-900">
+
+    <div class="max-w-4xl mx-auto px-4 py-8">
+        
+        <!-- Header -->
+        <header class="mb-8 text-center sm:text-left flex flex-col sm:flex-row justify-between items-center gap-4">
+            <div>
+                <h1 class="text-3xl font-extrabold text-gray-900 tracking-tight">Task Manager</h1>
+                <p class="text-gray-500 mt-1">Manage your tasks with real-time Firestore sync.</p>
+            </div>
+            <!-- Auth Status Indicator (Managed by JS) -->
+            <div id="auth-status" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium bg-yellow-100 text-yellow-800 transition-colors">
+                <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                Connecting...
+            </div>
+        </header>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+            
+            <!-- Form Section (Create & Update) -->
+            <div class="md:col-span-1">
+                <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 sticky top-8">
+                    <h2 id="form-title" class="text-xl font-bold mb-4 text-gray-800">Add New Task</h2>
+                    
+                    <form id="task-form" class="space-y-4">
+                        <!-- Hidden input to store task ID when updating -->
+                        <input type="hidden" id="task-id">
+                        
+                        <div>
+                            <label for="title" class="block text-sm font-medium text-gray-700 mb-1">Title</label>
+                            <input type="text" id="title" required placeholder="E.g., Buy groceries" 
+                                class="w-full px-4 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all placeholder:text-gray-400">
+                        </div>
+                        
+                        <div>
+                            <label for="description" class="block text-sm font-medium text-gray-700 mb-1">Description (Optional)</label>
+                            <textarea id="description" rows="3" placeholder="Additional details..." 
+                                class="w-full px-4 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all placeholder:text-gray-400 resize-none"></textarea>
+                        </div>
+                        
+                        <div class="flex gap-2 pt-2">
+                            <button type="submit" id="submit-btn" disabled 
+                                class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex justify-center items-center gap-2">
+                                <span>Save Task</span>
+                            </button>
+                            <!-- Cancel edit button (hidden by default) -->
+                            <button type="button" id="cancel-edit-btn" class="hidden px-4 py-2 text-gray-600 bg-gray-100 hover:bg-gray-200 font-medium rounded-lg transition-colors">
+                                Cancel
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- List Section (Read & Delete) -->
+            <div class="md:col-span-2">
+                <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 min-h-[400px]">
+                    <div class="flex justify-between items-center mb-6 border-b border-gray-100 pb-4">
+                        <h2 class="text-xl font-bold text-gray-800">Your Tasks</h2>
+                        <span id="task-count" class="bg-blue-50 text-blue-700 py-1 px-3 rounded-full text-sm font-medium">0 Tasks</span>
+                    </div>
+                    
+                    <!-- Container where tasks will be injected -->
+                    <ul id="task-list" class="space-y-3">
+                        <!-- Initial Loading State -->
+                        <div id="loading-tasks" class="flex flex-col items-center justify-center py-12 text-gray-400">
+                            <svg class="w-8 h-8 animate-spin mb-4 text-gray-300" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                            </svg>
+                            <p>Loading tasks from database...</p>
+                        </div>
+                        
+                        <!-- Empty State (Hidden initially) -->
+                        <div id="empty-state" class="hidden flex-col items-center justify-center py-12 text-gray-500 text-center">
+                            <svg class="w-12 h-12 text-gray-300 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"></path></svg>
+                            <p class="text-lg font-medium text-gray-700">No tasks found</p>
+                            <p class="text-sm mt-1">Use the form to add a new task.</p>
+                        </div>
+                    </ul>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Notification Toast (Hidden by default) -->
+    <div id="toast" class="fixed bottom-4 right-4 bg-gray-900 text-white px-6 py-3 rounded-xl shadow-lg transform transition-all duration-300 translate-y-20 opacity-0 flex items-center gap-3 z-50">
+        <span id="toast-icon"></span>
+        <span id="toast-message" class="font-medium text-sm"></span>
+    </div>
+
+    <!-- Firebase Logic -->
+    <script type="module">
+        // Import necessary Firebase modules from CDNs
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc, serverTimestamp, query, orderBy } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global variables provided by the environment
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'task-manager-demo';
+        const configStr = typeof __firebase_config !== 'undefined' ? __firebase_config : '{}';
+        let firebaseConfig;
+        
+        try {
+            firebaseConfig = JSON.parse(configStr);
+        } catch (e) {
+            console.error("Error parsing firebase config:", e);
+            showToast("Failed to load database configuration.", "error");
+        }
+
+        // Initialize Firebase
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+
+        // UI Elements
+        const authStatusEl = document.getElementById('auth-status');
+        const taskForm = document.getElementById('task-form');
+        const titleInput = document.getElementById('title');
+        const descInput = document.getElementById('description');
+        const taskIdInput = document.getElementById('task-id');
+        const submitBtn = document.getElementById('submit-btn');
+        const cancelEditBtn = document.getElementById('cancel-edit-btn');
+        const formTitle = document.getElementById('form-title');
+        const taskList = document.getElementById('task-list');
+        const loadingTasks = document.getElementById('loading-tasks');
+        const emptyState = document.getElementById('empty-state');
+        const taskCountEl = document.getElementById('task-count');
+        const toast = document.getElementById('toast');
+        const toastMessage = document.getElementById('toast-message');
+        const toastIcon = document.getElementById('toast-icon');
+
+        // State variables
+        let currentUser = null;
+        let isEditing = false;
+        let unsubscribeSnapshot = null; // To keep track of the Firestore listener
+
+        /**
+         * Initialize Authentication
+         * We need to authenticate before reading/writing to Firestore due to security rules.
+         */
+        async function initAuth() {
+            try {
+                // Prioritize custom token if available in the environment
+                const customToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+                
+                if (customToken) {
+                    await signInWithCustomToken(auth, customToken);
+                } else {
+                    // Fallback to anonymous sign-in
+                    await signInAnonymously(auth);
+                }
+            } catch (error) {
+                console.error("Auth error:", error);
+                updateAuthUI(false, "Auth Failed");
+                showToast("Authentication failed.", "error");
+            }
+        }
+
+        // Listen for authentication state changes
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                currentUser = user;
+                updateAuthUI(true, "Connected");
+                submitBtn.disabled = false; // Enable form submission
+                
+                // Once authenticated, start listening to the data
+                setupRealtimeListener();
+            } else {
+                currentUser = null;
+                updateAuthUI(false, "Disconnected");
+                submitBtn.disabled = true;
+                
+                // Cleanup listener if disconnected
+                if (unsubscribeSnapshot) {
+                    unsubscribeSnapshot();
+                }
+            }
+        });
+
+        // Helper to update the Auth UI badge
+        function updateAuthUI(isConnected, message) {
+            authStatusEl.innerHTML = message;
+            if (isConnected) {
+                authStatusEl.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium bg-green-100 text-green-800 transition-colors';
+            } else {
+                authStatusEl.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium bg-red-100 text-red-800 transition-colors';
+            }
+        }
+
+        /**
+         * 1. READ: Setup real-time listener for tasks
+         */
+        function setupRealtimeListener() {
+            if (!currentUser) return;
+
+            // Define the path. We use user-specific private data path as per rules.
+            const tasksCollectionRef = collection(db, 'artifacts', appId, 'users', currentUser.uid, 'tasks');
+            
+            // Create a query to order by creation time descending (newest first)
+            // Note: In strict environments, compound queries might fail without indexes, 
+            // so we might need to fallback to simple collection fetch + JS sort if this fails.
+            // But basic orderBy usually works.
+            const q = query(tasksCollectionRef, orderBy('createdAt', 'desc'));
+
+            // Setup real-time listener
+            unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
+                loadingTasks.style.display = 'none'; // Hide loading spinner
+                
+                const tasks = [];
+                snapshot.forEach((doc) => {
+                    // Combine document ID with document data
+                    tasks.push({ id: doc.id, ...doc.data() });
+                });
+
+                renderTasks(tasks);
+                
+                // Update count
+                taskCountEl.textContent = `${tasks.length} Task${tasks.length !== 1 ? 's' : ''}`;
+
+            }, (error) => {
+                console.error("Error listening to tasks:", error);
+                
+                // Fallback: If orderBy fails due to missing index, try a simple query and sort in memory
+                if (error.message.includes("index")) {
+                     console.warn("Index missing, falling back to in-memory sort");
+                     fetchAndSortInMemory(tasksCollectionRef);
+                } else {
+                    showToast("Failed to load tasks.", "error");
+                    loadingTasks.style.display = 'none';
+                    emptyState.style.display = 'flex';
+                }
+            });
+        }
+
+        // Fallback for reading data if compound queries are restricted
+        function fetchAndSortInMemory(collectionRef) {
+             if (unsubscribeSnapshot) unsubscribeSnapshot(); // stop old failing listener
+             
+             unsubscribeSnapshot = onSnapshot(collectionRef, (snapshot) => {
+                 loadingTasks.style.display = 'none';
+                 let tasks = [];
+                 snapshot.forEach(doc => tasks.push({ id: doc.id, ...doc.data() }));
+                 
+                 // Sort in memory (newest first)
+                 tasks.sort((a, b) => {
+                     const timeA = a.createdAt?.toMillis() || 0;
+                     const timeB = b.createdAt?.toMillis() || 0;
+                     return timeB - timeA;
+                 });
+                 
+                 renderTasks(tasks);
+                 taskCountEl.textContent = `${tasks.length} Task${tasks.length !== 1 ? 's' : ''}`;
+             }, (error) => {
+                 console.error("Fallback listener error:", error);
+                 showToast("Failed to load tasks.", "error");
+             });
+        }
+
+        /**
+         * Render the list of tasks to the DOM
+         */
+        function renderTasks(tasks) {
+            // Clear current list except for loading/empty states
+            Array.from(taskList.children).forEach(child => {
+                if (child.id !== 'loading-tasks' && child.id !== 'empty-state') {
+                    child.remove();
+                }
+            });
+
+            if (tasks.length === 0) {
+                emptyState.style.display = 'flex';
+                return;
+            }
+
+            emptyState.style.display = 'none';
+
+            tasks.forEach(task => {
+                const li = document.createElement('li');
+                li.className = 'group bg-white border border-gray-100 hover:border-blue-200 shadow-sm hover:shadow-md rounded-xl p-4 transition-all duration-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4';
+                
+                // Format date if it exists
+                let dateStr = 'Just now';
+                if (task.createdAt) {
+                    const date = task.createdAt.toDate(); // Convert Firestore timestamp to JS Date
+                    dateStr = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(date);
+                }
+
+                li.innerHTML = `
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-baseline gap-2 mb-1">
+                            <h3 class="text-base font-semibold text-gray-900 truncate">${escapeHtml(task.title)}</h3>
+                            <span class="text-xs text-gray-400 whitespace-nowrap">${dateStr}</span>
+                        </div>
+                        ${task.description ? `<p class="text-sm text-gray-600 line-clamp-2">${escapeHtml(task.description)}</p>` : ''}
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button class="edit-btn p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Edit Task" data-id="${task.id}">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                        </button>
+                        <button class="delete-btn p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete Task" data-id="${task.id}">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                        </button>
+                    </div>
+                `;
+
+                // Attach event listeners to the dynamically created buttons
+                const editBtn = li.querySelector('.edit-btn');
+                editBtn.addEventListener('click', () => initiateEdit(task));
+
+                const deleteBtn = li.querySelector('.delete-btn');
+                deleteBtn.addEventListener('click', () => deleteTask(task.id));
+
+                taskList.appendChild(li);
+            });
+        }
+
+        /**
+         * 2 & 3. CREATE & UPDATE: Handle form submission
+         */
+        taskForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!currentUser) return;
+
+            const title = titleInput.value.trim();
+            const description = descInput.value.trim();
+            const id = taskIdInput.value;
+
+            if (!title) {
+                showToast("Title is required", "error");
+                return;
+            }
+
+            // Disable button and show loading state
+            const originalBtnText = submitBtn.innerHTML;
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = `<svg class="w-4 h-4 animate-spin text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> Saving...`;
+
+            try {
+                if (isEditing && id) {
+                    // UPDATE existing document
+                    const docRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'tasks', id);
+                    await updateDoc(docRef, {
+                        title: title,
+                        description: description,
+                        updatedAt: serverTimestamp() // track when it was last modified
+                    });
+                    showToast("Task updated successfully", "success");
+                } else {
+                    // CREATE new document
+                    const collectionRef = collection(db, 'artifacts', appId, 'users', currentUser.uid, 'tasks');
+                    await addDoc(collectionRef, {
+                        title: title,
+                        description: description,
+                        createdAt: serverTimestamp(),
+                        updatedAt: serverTimestamp()
+                    });
+                    showToast("Task added successfully", "success");
+                }
+                
+                // Reset form after successful save
+                resetForm();
+
+            } catch (error) {
+                console.error("Error saving task:", error);
+                showToast("Failed to save task", "error");
+            } finally {
+                // Restore button state
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = originalBtnText;
+            }
+        });
+
+        /**
+         * 4. DELETE: Remove a task
+         */
+        async function deleteTask(taskId) {
+            if (!currentUser) return;
+            
+            // Note: Avoiding native confirm() as per instructions, usually we'd want a custom modal here.
+            // For simplicity in this demo, we'll delete directly, but in a real app, use a custom confirm dialog.
+            
+            try {
+                const docRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'tasks', taskId);
+                await deleteDoc(docRef);
+                showToast("Task deleted", "success");
+                
+                // If we are currently editing the task we just deleted, reset the form
+                if (isEditing && taskIdInput.value === taskId) {
+                    resetForm();
+                }
+            } catch (error) {
+                console.error("Error deleting task:", error);
+                showToast("Failed to delete task", "error");
+            }
+        }
+
+        /**
+         * Helper: Setup form for editing an existing task
+         */
+        function initiateEdit(task) {
+            isEditing = true;
+            formTitle.textContent = "Edit Task";
+            
+            // Populate form fields
+            titleInput.value = task.title;
+            descInput.value = task.description || "";
+            taskIdInput.value = task.id;
+            
+            // Update UI buttons
+            submitBtn.innerHTML = `<span>Update Task</span>`;
+            cancelEditBtn.classList.remove('hidden');
+            
+            // Scroll to form smoothly (helpful on mobile)
+            document.querySelector('.md\\:col-span-1').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            
+            // Focus title input
+            titleInput.focus();
+        }
+
+        /**
+         * Helper: Reset form to "Add New" state
+         */
+        function resetForm() {
+            taskForm.reset();
+            taskIdInput.value = "";
+            isEditing = false;
+            formTitle.textContent = "Add New Task";
+            submitBtn.innerHTML = `<span>Save Task</span>`;
+            cancelEditBtn.classList.add('hidden');
+        }
+
+        // Cancel edit button listener
+        cancelEditBtn.addEventListener('click', resetForm);
+
+        /**
+         * Utility: Escape HTML to prevent XSS attacks when injecting user data into DOM
+         */
+        function escapeHtml(unsafe) {
+            if (!unsafe) return '';
+            return unsafe
+                 .replace(/&/g, "&amp;")
+                 .replace(/</g, "&lt;")
+                 .replace(/>/g, "&gt;")
+                 .replace(/"/g, "&quot;")
+                 .replace(/'/g, "&#039;");
+        }
+
+        /**
+         * Utility: Show a non-blocking toast notification
+         */
+        let toastTimeout;
+        function showToast(message, type = 'success') {
+            toastMessage.textContent = message;
+            
+            // Set icon based on type
+            if (type === 'success') {
+                toastIcon.innerHTML = `<svg class="w-5 h-5 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>`;
+                toast.className = 'fixed bottom-4 right-4 bg-gray-900 text-white px-6 py-3 rounded-xl shadow-lg transform transition-all duration-300 flex items-center gap-3 z-50 translate-y-0 opacity-100';
+            } else {
+                toastIcon.innerHTML = `<svg class="w-5 h-5 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>`;
+                toast.className = 'fixed bottom-4 right-4 bg-red-900 text-white px-6 py-3 rounded-xl shadow-lg transform transition-all duration-300 flex items-center gap-3 z-50 translate-y-0 opacity-100';
+            }
+
+            // Clear existing timeout if any
+            if (toastTimeout) clearTimeout(toastTimeout);
+
+            // Hide toast after 3 seconds
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+
+        // Initialize Application
+        window.addEventListener('DOMContentLoaded', () => {
+            initAuth();
+        });
+
+    </script>
+</body>
+</html>
